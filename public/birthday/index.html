@@ -270,7 +270,10 @@ const set=Object.assign({voice:true,music:true,all:true,vol:70,tune:'box'},store
 const TUNES={box:[192*60/134,1],swing:[96,1.2],sleigh:[192*60/116,.95]};if(!TUNES[set.tune])set.tune='box';
 const tale=new Audio();tale.preload='auto';let ac=null,master,mg,vg,tune=null,told=null;
 const ramp=(g,v,t=.25)=>{const n=ac.currentTime;g.gain.cancelScheduledValues(n);g.gain.setValueAtTime(g.gain.value,n);g.gain.linearRampToValueAtTime(v,n+t)};
-const speaking=()=>!tale.paused&&!tale.ended&&!tale.error&&tale.readyState>2;
+/* Each story is fetched whole and played from memory: iPhones will not stream audio from a server that cannot send it in parts.
+   The first tap plays a moment of silence, because iPhones only let a player start by itself after a tap has started it once. */
+const HUSH='data:audio/wav;base64,UklGRhQBAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YfAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIA=',clips={};let phase='',ready=false;
+const speaking=()=>phase==='on'&&!tale.paused&&!tale.ended&&!tale.error&&tale.readyState>2;
 const level=()=>{if(!ac)return;ramp(master,set.all?(set.vol/100)**1.6*1.15:0,.12);ramp(mg,set.music?(speaking()?.15:.42):0,speaking()?.4:1.2)};
 async function wake(){if(!set.all)return;
  if(!ac){ac=new(window.AudioContext||webkitAudioContext)({latencyHint:'playback'});master=ac.createGain();mg=ac.createGain();vg=ac.createGain();master.gain.value=mg.gain.value=0;mg.connect(master);vg.connect(master);master.connect(ac.destination);ac.createMediaElementSource(tale).connect(vg)}
@@ -282,14 +285,16 @@ async function play(id){if(tune&&tune.id===id)return;const old=tune,me=tune={id,
  try{const b=await ac.decodeAudioData(await(await fetch(`audio/tune-${id}.m4a`)).arrayBuffer());if(tune!==me)return;const n=me.src=ac.createBufferSource();n.buffer=b;n.loop=true;n.loopStart=.25;n.loopEnd=.25+loop;n.connect(me.g);n.start(0,.5);ramp(me.g,gain,.8)}catch{if(tune===me)tune=null}}
 const SPK='<svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v6h4l6 5V5L8 10z"/>',ON=SPK+'<path d="M17.500 9.500q2.500 3.500 0 7M20.500 6.500q5 6.500 0 13"/></svg>',OFF=SPK+'<path d="M18 10l5 6M23 10l-5 6"/></svg>';
 const face=()=>{$('#snd').innerHTML=set.all&&set.vol>0?ON:OFF;for(const b of document.querySelectorAll('.sw')){b.setAttribute('aria-checked',!!set[b.dataset.k]);b.classList.toggle('off',!set.all&&b.dataset.k!=='all')}for(const b of document.querySelectorAll('.tunes button')){const on=b.dataset.t===set.tune;b.setAttribute('aria-checked',on);b.parentNode.classList.toggle('off',!set.all||!set.music)}$('#vol').value=set.vol;
- const t=$('#tell');if(t){const on=speaking(),mid=told===cur&&!on&&tale.currentTime>0&&!tale.ended;t.classList.toggle('on',on);t.innerHTML=`<span class="bars"><i></i><i></i><i></i><svg viewBox="0 0 22 22" fill="currentColor"><path d="M6 3.500v15l12-7.500z"/></svg></span>${on?'Pause the story':told===cur&&tale.error?'Story could not load, try again':told===cur&&!tale.paused?'Getting the story':mid?'Continue the story':told===cur&&tale.ended?'Hear it again':'Listen to the story'}`}};
+ const t=$('#tell');if(t){const on=speaking(),mid=told===cur&&phase==='on'&&!on&&tale.currentTime>0&&!tale.ended;t.classList.toggle('on',on);t.innerHTML=`<span class="bars"><i></i><i></i><i></i><svg viewBox="0 0 22 22" fill="currentColor"><path d="M6 3.500v15l12-7.500z"/></svg></span>${on?'Pause the story':told===cur&&(phase==='bad'||tale.error)?'Story could not load, try again':told===cur&&(phase==='load'||!tale.paused)?'Getting the story':mid?'Continue the story':told===cur&&phase==='on'&&tale.ended?'Hear it again':'Listen to the story'}`}};
 const keep=()=>{store.set('sound',set);face();level()};
 function say(id){hush();if(set.all&&set.voice)tell(id);else face()}
-function tell(id){told=id;tale.src=`audio/${id}.m4a`;tale.play().catch(()=>face())}
-function hush(){tale.pause();told=null}
-function tellTap(){if(speaking())return tale.pause();if(!set.all||!set.voice){set.all=set.voice=true;keep()}wake();if(told===cur&&!tale.ended&&!tale.error)tale.play().catch(()=>face());else tell(cur)}
+async function tell(id){told=id;phase='load';if(!ready){ready=true;tale.src=HUSH;tale.play().catch(()=>{ready=false})}face();
+ try{if(!clips[id]){const r=await fetch(`audio/${id}.m4a`);if(!r.ok)throw 0;clips[id]=URL.createObjectURL(await r.blob())}}catch{if(told===id){phase='bad';face()}return}
+ if(told!==id)return;phase='on';tale.src=clips[id];if(set.all&&set.voice&&!document.hidden)tale.play().catch(()=>face());else face()}
+function hush(){tale.pause();told=null;phase=''}
+function tellTap(){if(speaking())return tale.pause();if(told===cur&&phase==='load')return;if(!set.all||!set.voice){set.all=set.voice=true;keep()}wake();if(told===cur&&phase==='on'&&!tale.ended&&!tale.error)tale.play().catch(()=>face());else tell(cur)}
 for(const e of['play','playing','waiting','pause','ended','error'])tale.addEventListener(e,()=>{face();level()});
-for(const b of document.querySelectorAll('.sw'))b.onclick=()=>{const k=b.dataset.k;if(k!=='all'&&!set.all){set.all=true;set[k]=true}else set[k]=!set[k];keep();if(set.all)wake();if(!set.all||!set.voice)tale.pause();else if(k==='music'&&set.music)wake();else if(k!=='music'&&cur&&tale.paused&&!tale.ended){if(told===cur)tale.play().catch(()=>{});else tell(cur)}};
+for(const b of document.querySelectorAll('.sw'))b.onclick=()=>{const k=b.dataset.k;if(k!=='all'&&!set.all){set.all=true;set[k]=true}else set[k]=!set[k];keep();if(set.all)wake();if(!set.all||!set.voice)tale.pause();else if(k==='music'&&set.music)wake();else if(k!=='music'&&cur&&phase!=='load'&&tale.paused&&!tale.ended){if(told===cur&&phase==='on')tale.play().catch(()=>{});else tell(cur)}};
 for(const b of document.querySelectorAll('.tunes button'))b.onclick=()=>{set.tune=b.dataset.t;set.music=set.all=true;keep();wake()};
 $('#vol').oninput=e=>{set.vol=+e.target.value;if(set.vol>0&&!set.all){set.all=true;wake()}keep()};
 const panel=o=>{$('#sound').hidden=!o;$('#snd').setAttribute('aria-expanded',o)};$('#snd').onclick=()=>panel($('#sound').hidden);
