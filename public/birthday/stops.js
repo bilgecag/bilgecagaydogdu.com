@@ -8,6 +8,8 @@ window.TOUR = {
   start: "Take flight",
   finaleTitle: "İyi ki doğdun, Çağla!",
   finaleText: "Twenty stamps, one whole day, and not a feather out of place. Paris hereby recognises you as the one and only Grand Kuş.",
+  /* the birthday card at the very end */
+  card: { to: "Çağla", wish: "Doğum günün kutlu olsun kuşların efendisi,", title: "the grand kuş herself.", hope: "Umarım güzel vakit geçirmişsindir\u00a0!", love: "Seni çok seviyorum, iyi ki varsın" },
 };
 /* text: plain strings are paragraphs; pic(...) is a picture with its caption and credit */
 {
